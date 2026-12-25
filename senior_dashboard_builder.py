@@ -1,26 +1,51 @@
-import pandas as pd
+import argparse
+import sys
+import traceback
+
 import numpy as np
+import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from statsmodels.tsa.seasonal import seasonal_decompose
-import os
 
 # --- CONFIGURATION ---
-FILE_PATH = r"C:\Users\subha\Personal\Learn\Retail Data Set.xlsx"
-OUTPUT_HTML = r"C:\Users\subha\Personal\Learn\Retail_Senior_Analytics_Dashboard.html"
+DEFAULT_INPUT = "Retail Data Set.xlsx"
+DEFAULT_OUTPUT = "Retail_Senior_Analytics_Dashboard.html"
 COGS_PCT = 0.6  # Assumed Cost of Goods Sold (60%)
 SHIPPING_COST_PER_ORDER = 5.0
 
-try:
+
+def parse_args():
+    parser = argparse.ArgumentParser(
+        description="Build the Senior Executive Retail Analytics HTML dashboard."
+    )
+    parser.add_argument(
+        "--input",
+        default=DEFAULT_INPUT,
+        help=f"Path to input Excel file (default: {DEFAULT_INPUT})",
+    )
+    parser.add_argument(
+        "--output",
+        default=DEFAULT_OUTPUT,
+        help=f"Path to output HTML dashboard (default: {DEFAULT_OUTPUT})",
+    )
+    return parser.parse_args()
+
+
+def main():
+    args = parse_args()
+    file_path = args.input
+    output_html = args.output
+
     # 1. DATA LOADING & PREP
-    df = pd.read_excel(FILE_PATH)
+    df = pd.read_excel(file_path)
     df['InvoiceDate'] = pd.to_datetime(df['InvoiceDate'])
-    
+
     # Clean Sales
     df_clean = df[(df['Quantity'] > 0) & (df['UnitPrice'] > 0)].copy()
     df_clean['Revenue'] = df_clean['Quantity'] * df_clean['UnitPrice']
-    
+
     # Returns
     df_returns = df[df['Quantity'] < 0].copy()
     df_returns['ReturnValue'] = df_returns['Quantity'].abs() * df_returns['UnitPrice']
@@ -29,12 +54,12 @@ try:
     gmv = float(df_clean['Revenue'].sum())
     total_returns = float(df_returns['ReturnValue'].sum())
     net_revenue = gmv - total_returns
-    
-    cogs_total = gmv * COGS_PCT
+
+    cogs_total = net_revenue * COGS_PCT
     shipping_total = df_clean['InvoiceNo'].nunique() * SHIPPING_COST_PER_ORDER
     contribution_margin = net_revenue - cogs_total - shipping_total
     gross_margin_pct = ((net_revenue - cogs_total) / net_revenue * 100) if net_revenue > 0 else 0
-    
+
     total_orders = int(df_clean['InvoiceNo'].nunique())
     total_customers = int(df_clean['CustomerID'].nunique())
     aov = net_revenue / total_orders if total_orders > 0 else 0
@@ -44,9 +69,10 @@ try:
     # --- VISUALS ---
     # 1. Waterfall
     fig_waterfall = go.Figure(go.Waterfall(
-        orientation = "v", measure = ["relative", "relative", "relative", "total"],
-        x = ["GMV", "Returns", "COGS/Ship", "Net Margin"],
-        y = [gmv, -total_returns, -(cogs_total + shipping_total), contribution_margin],
+        orientation="v",
+        measure=["relative", "relative", "relative", "total"],
+        x=["GMV", "Returns", "COGS/Ship", "Net Margin"],
+        y=[gmv, -total_returns, -(cogs_total + shipping_total), contribution_margin],
     ))
     fig_waterfall.update_layout(title="Revenue Bridge", template="plotly_white", height=400)
 
@@ -61,12 +87,19 @@ try:
     fig_trend.update_layout(title="Revenue Velocity", template="plotly_white", height=400)
 
     # 3. Decomposition
-    decomp = seasonal_decompose(daily_sales['Revenue'], model='additive', period=7)
-    fig_decomp = make_subplots(rows=3, cols=1, shared_xaxes=True)
-    fig_decomp.add_trace(go.Scatter(x=decomp.trend.index, y=decomp.trend, name='Trend'), row=1, col=1)
-    fig_decomp.add_trace(go.Scatter(x=decomp.seasonal.index, y=decomp.seasonal, name='Seasonal'), row=2, col=1)
-    fig_decomp.add_trace(go.Scatter(x=decomp.resid.index, y=decomp.resid, mode='markers', name='Resid'), row=3, col=1)
-    fig_decomp.update_layout(title="Seasonal Decomposition", template="plotly_white", height=600, showlegend=False)
+    if len(daily_sales) >= 14:
+        decomp = seasonal_decompose(daily_sales['Revenue'], model='additive', period=7)
+        fig_decomp = make_subplots(rows=3, cols=1, shared_xaxes=True)
+        fig_decomp.add_trace(go.Scatter(x=decomp.trend.index, y=decomp.trend, name='Trend'), row=1, col=1)
+        fig_decomp.add_trace(go.Scatter(x=decomp.seasonal.index, y=decomp.seasonal, name='Seasonal'), row=2, col=1)
+        fig_decomp.add_trace(go.Scatter(x=decomp.resid.index, y=decomp.resid, mode='markers', name='Resid'), row=3, col=1)
+        fig_decomp.update_layout(title="Seasonal Decomposition", template="plotly_white", height=600, showlegend=False)
+        decomp_html = fig_decomp.to_html(full_html=False, include_plotlyjs=False)
+    else:
+        decomp_html = (
+            "<p class='text-muted mb-0'>Seasonal decomposition requires at least "
+            "14 daily observations (period=7).</p>"
+        )
 
     # 4. Pareto
     prod_stats = df_clean.groupby('Description').agg({'Revenue': 'sum', 'Quantity': 'sum'}).sort_values('Revenue', ascending=False).reset_index()
@@ -74,12 +107,19 @@ try:
     fig_pareto = make_subplots(specs=[[{"secondary_y": True}]])
     fig_pareto.add_trace(go.Bar(x=prod_stats['Description'].head(50), y=prod_stats['Revenue'].head(50), name="Rev"), secondary_y=False)
     fig_pareto.add_trace(go.Scatter(x=prod_stats['Description'].head(50), y=prod_stats['cum_pct'].head(50), name="Cum %"), secondary_y=True)
-    fig_pareto.update_layout(title="Product Pareto", template="plotly_white", height=400, xaxis={'categoryorder':'total ascending'})
+    fig_pareto.update_layout(title="Product Pareto", template="plotly_white", height=400, xaxis={'categoryorder': 'total descending'})
 
     # 5. BCG
     prod_stats['MarginPct'] = (1 - COGS_PCT) * 100 + np.random.uniform(-5, 5, len(prod_stats))
-    fig_bcg = px.scatter(prod_stats, x='Quantity', y='MarginPct', size='Revenue', color='Revenue', 
-                         title="BCG Matrix", template='plotly_white')
+    fig_bcg = px.scatter(
+        prod_stats,
+        x='Quantity',
+        y='MarginPct',
+        size='Revenue',
+        color='Revenue',
+        title="BCG Matrix",
+        template='plotly_white',
+    )
     fig_bcg.add_hline(y=prod_stats['MarginPct'].median(), line_dash="dash")
     fig_bcg.add_vline(x=prod_stats['Quantity'].median(), line_dash="dash")
     fig_bcg.update_layout(height=400)
@@ -88,15 +128,20 @@ try:
     current_date = df_clean['InvoiceDate'].max()
     rfm = df_clean.groupby('CustomerID').agg({'InvoiceDate': lambda x: (current_date - x.max()).days, 'InvoiceNo': 'nunique', 'Revenue': 'sum'})
     rfm.columns = ['Recency', 'Frequency', 'Monetary']
-    rfm['R_S'] = pd.qcut(rfm['Recency'], 4, labels=[4,3,2,1])
-    rfm['F_S'] = pd.qcut(rfm['Frequency'].rank(method='first'), 4, labels=[1,2,3,4])
-    rfm['M_S'] = pd.qcut(rfm['Monetary'], 4, labels=[1,2,3,4])
+    rfm['R_S'] = pd.qcut(rfm['Recency'].rank(method='first'), 4, labels=[4, 3, 2, 1]).astype(int)
+    rfm['F_S'] = pd.qcut(rfm['Frequency'].rank(method='first'), 4, labels=[1, 2, 3, 4]).astype(int)
+    rfm['M_S'] = pd.qcut(rfm['Monetary'].rank(method='first'), 4, labels=[1, 2, 3, 4]).astype(int)
     rfm['Score'] = rfm[['R_S', 'F_S', 'M_S']].sum(axis=1)
+
     def seg(s):
-        if s >= 10: return 'Champions'
-        if s >= 7: return 'Loyalists'
-        if s >= 5: return 'At-Risk'
+        if s >= 10:
+            return 'Champions'
+        if s >= 7:
+            return 'Loyalists'
+        if s >= 5:
+            return 'At-Risk'
         return 'Hibernating'
+
     rfm['Segment'] = rfm['Score'].apply(seg)
     fig_rfm = px.treemap(rfm.reset_index(), path=['Segment'], values='Monetary', title="RFM Segments", template='plotly_white')
     fig_rfm.update_layout(height=400)
@@ -108,8 +153,14 @@ try:
     cohort_data['period'] = (cohort_data.InvoiceMonth - cohort_data.CohortMonth).apply(lambda x: x.n)
     cohort_pivot = cohort_data.pivot(index='CohortMonth', columns='period', values='CustomerID')
     retention = cohort_pivot.divide(cohort_pivot.iloc[:, 0], axis=0)
-    fig_cohort = px.imshow(retention.values, x=[f"M{i}" for i in range(retention.shape[1])], 
-                           y=[str(d) for d in retention.index], title="Cohort Retention", color_continuous_scale='YlGnBu', text_auto='.1%')
+    fig_cohort = px.imshow(
+        retention.values,
+        x=[f"M{col}" for col in retention.columns],
+        y=[str(d) for d in retention.index],
+        title="Cohort Retention",
+        color_continuous_scale='YlGnBu',
+        text_auto='.1%',
+    )
     fig_cohort.update_layout(height=600)
 
     # 8. Geo
@@ -121,7 +172,7 @@ try:
     html_start = """
     <!DOCTYPE html><html><head><meta charset="UTF-8"><title>Retail Senior Analytics</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+    <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
     <style>
         body { background-color: #f0f2f5; font-family: 'Inter', sans-serif; margin: 0; }
         .nav-sidebar { background: #1a2a6c; color: white; height: 100vh; position: fixed; width: 260px; padding: 20px; }
@@ -149,7 +200,7 @@ try:
             <p class="text-muted">Full-spectrum analysis of revenue, profitability, and customer lifetime value.</p>
         </div>
     """
-    
+
     kpi_html = f"""
         <div id="exec">
             <div class="section-title">1. Executive Summary & Top-Line Performance</div>
@@ -171,7 +222,7 @@ try:
             </div>
         </div>
     """
-    
+
     time_html = f"""
         <div id="time">
             <div class="section-title">2. Time-Series Dynamics & Seasonality</div>
@@ -181,11 +232,11 @@ try:
             </div>
             <div class="chart-card">
                 <div class="chart-title fw-bold mb-3">Seasonal Decomposition</div>
-                {fig_decomp.to_html(full_html=False, include_plotlyjs=False)}
+                {decomp_html}
             </div>
         </div>
     """
-    
+
     prod_html = f"""
         <div id="prod">
             <div class="section-title">3. Product Portfolio & Profitability Mix</div>
@@ -195,7 +246,7 @@ try:
             </div>
         </div>
     """
-    
+
     cust_html = f"""
         <div id="cust">
             <div class="section-title">4. Customer Cohorts & Lifetime Value (LTV)</div>
@@ -205,23 +256,27 @@ try:
             </div>
         </div>
     """
-    
+
     geo_html = f"""
         <div id="geo">
             <div class="section-title">5. Geospatial & Channel Attribution</div>
             <div class="chart-card">{fig_geo.to_html(full_html=False, include_plotlyjs=False)}</div>
         </div>
     """
-    
+
     html_end = """
         </div><footer class="text-center py-4 text-muted" style="margin-left: 260px;"><small>&copy; 2026 Retail Analytics Engine</small></footer>
         </body></html>
     """
-    
-    with open(OUTPUT_HTML, "w", encoding="utf-8") as f:
-        f.write(html_start + kpi_html + time_html + prod_html + cust_html + geo_html + html_end)
-    print(f"Dashboard successfully created at: {OUTPUT_HTML}")
 
-except Exception as e:
-    import traceback
-    traceback.print_exc()
+    with open(output_html, "w", encoding="utf-8") as f:
+        f.write(html_start + kpi_html + time_html + prod_html + cust_html + geo_html + html_end)
+    print(f"Dashboard successfully created at: {output_html}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        traceback.print_exc()
+        sys.exit(1)
