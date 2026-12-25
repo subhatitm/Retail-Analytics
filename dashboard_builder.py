@@ -44,7 +44,6 @@ def main():
     # KPI Calculations
     total_revenue = df_clean['TotalSales'].sum()
     total_orders = df_clean['InvoiceNo'].nunique()
-    total_customers = df_clean['CustomerID'].nunique()
     aov = total_revenue / total_orders if total_orders > 0 else 0
 
     returns_count = len(df[df['Quantity'] < 0])
