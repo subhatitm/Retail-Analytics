@@ -1,13 +1,36 @@
+import argparse
+import sys
+
 import pandas as pd
 import plotly.express as px
-import plotly.graph_objects as go
-import os
 
-# Path to the data
-file_path = r"C:\Users\subha\Personal\Learn\Retail Data Set.xlsx"
-output_html = r"C:\Users\subha\Personal\Learn\Retail_Analytics_Dashboard.html"
+# Default paths
+DEFAULT_INPUT = "Retail Data Set.xlsx"
+DEFAULT_OUTPUT = "Retail_Analytics_Dashboard.html"
 
-try:
+
+def parse_args():
+    parser = argparse.ArgumentParser(
+        description="Build the Executive Retail Analytics HTML dashboard."
+    )
+    parser.add_argument(
+        "--input",
+        default=DEFAULT_INPUT,
+        help=f"Path to input Excel file (default: {DEFAULT_INPUT})",
+    )
+    parser.add_argument(
+        "--output",
+        default=DEFAULT_OUTPUT,
+        help=f"Path to output HTML dashboard (default: {DEFAULT_OUTPUT})",
+    )
+    return parser.parse_args()
+
+
+def main():
+    args = parse_args()
+    file_path = args.input
+    output_html = args.output
+
     # Load data
     df = pd.read_excel(file_path)
 
@@ -23,42 +46,63 @@ try:
     total_orders = df_clean['InvoiceNo'].nunique()
     total_customers = df_clean['CustomerID'].nunique()
     aov = total_revenue / total_orders if total_orders > 0 else 0
-    
+
     returns_count = len(df[df['Quantity'] < 0])
     return_rate = (returns_count / len(df)) * 100 if len(df) > 0 else 0
 
     # --- 2. VISUALIZATIONS (Optimized for HTML layout) ---
-    
+
     # Monthly Revenue Trend
     monthly_sales = df_clean.groupby('MonthYear')['TotalSales'].sum().reset_index()
-    fig_trend = px.line(monthly_sales, x='MonthYear', y='TotalSales', 
-                        title='Monthly Revenue Trend',
-                        labels={'TotalSales': 'Revenue ($)', 'MonthYear': 'Month'},
-                        template='plotly_white', markers=True)
+    fig_trend = px.line(
+        monthly_sales,
+        x='MonthYear',
+        y='TotalSales',
+        title='Monthly Revenue Trend',
+        labels={'TotalSales': 'Revenue ($)', 'MonthYear': 'Month'},
+        template='plotly_white',
+        markers=True,
+    )
     fig_trend.update_traces(line_color='#1a2a6c', line_width=3)
     fig_trend.update_layout(margin=dict(l=20, r=20, t=40, b=20), height=400)
 
     # Top 10 Products
     top_products = df_clean.groupby('Description')['TotalSales'].sum().sort_values(ascending=False).head(10).reset_index()
-    fig_products = px.bar(top_products, x='TotalSales', y='Description', orientation='h',
-                          title='Top 10 Products by Revenue',
-                          labels={'TotalSales': 'Revenue ($)', 'Description': 'Product'},
-                          template='plotly_white', color='TotalSales', color_continuous_scale='Blues')
-    fig_products.update_layout(yaxis={'categoryorder':'total ascending'}, margin=dict(l=20, r=20, t=40, b=20), height=400)
+    fig_products = px.bar(
+        top_products,
+        x='TotalSales',
+        y='Description',
+        orientation='h',
+        title='Top 10 Products by Revenue',
+        labels={'TotalSales': 'Revenue ($)', 'Description': 'Product'},
+        template='plotly_white',
+        color='TotalSales',
+        color_continuous_scale='Blues',
+    )
+    fig_products.update_layout(yaxis={'categoryorder': 'total ascending'}, margin=dict(l=20, r=20, t=40, b=20), height=400)
 
     # Revenue by Country
     country_sales = df_clean.groupby('Country')['TotalSales'].sum().sort_values(ascending=False).head(10).reset_index()
-    fig_country = px.pie(country_sales, values='TotalSales', names='Country', 
-                         title='Top 10 Markets by Revenue',
-                         hole=0.4, template='plotly_white')
+    fig_country = px.pie(
+        country_sales,
+        values='TotalSales',
+        names='Country',
+        title='Top 10 Markets by Revenue',
+        hole=0.4,
+        template='plotly_white',
+    )
     fig_country.update_layout(margin=dict(l=20, r=20, t=40, b=20), height=400)
 
     # Order Value Distribution
     order_values = df_clean.groupby('InvoiceNo')['TotalSales'].sum()
-    fig_dist = px.histogram(order_values, nbins=50, 
-                           title='Distribution of Order Values',
-                           labels={'value': 'Order Value ($)'},
-                           template='plotly_white', color_discrete_sequence=['#1a2a6c'])
+    fig_dist = px.histogram(
+        order_values,
+        nbins=50,
+        title='Distribution of Order Values',
+        labels={'value': 'Order Value ($)'},
+        template='plotly_white',
+        color_discrete_sequence=['#1a2a6c'],
+    )
     fig_dist.update_layout(margin=dict(l=20, r=20, t=40, b=20), height=400)
 
     # --- 3. GENERATE ROBUST HTML ---
@@ -70,7 +114,7 @@ try:
         <meta charset="UTF-8">
         <title>Executive Retail Insights</title>
         <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-        <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+        <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
         <style>
             body {{ background-color: #f4f7f6; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #333; }}
             .header {{ background: linear-gradient(135deg, #1a2a6c, #b21f1f, #fdbb2d); color: white; padding: 40px 0; margin-bottom: 30px; box-shadow: 0 4px 12px rgba(0,0,0,0.2); }}
@@ -90,7 +134,7 @@ try:
                 <p class="lead">Strategic Performance Review & Market Intelligence</p>
             </div>
         </div>
-        
+
         <div class="container">
             <!-- KPI Row -->
             <div class="row g-4 mb-5">
@@ -119,7 +163,7 @@ try:
                     </div>
                 </div>
             </div>
-            
+
             <!-- Main Charts Row -->
             <div class="row">
                 <div class="col-lg-8">
@@ -135,7 +179,7 @@ try:
                     </div>
                 </div>
             </div>
-            
+
             <!-- Secondary Charts Row -->
             <div class="row">
                 <div class="col-lg-6">
@@ -152,17 +196,22 @@ try:
                 </div>
             </div>
         </div>
-        
+
         <footer class="text-center py-4 text-muted">
             <small>&copy; 2026 Retail Analytics Engine | Generated by Hermes AI</small>
         </footer>
     </body>
     </html>
     """
-    
+
     with open(output_html, "w", encoding="utf-8") as f:
         f.write(html_content)
     print(f"Dashboard successfully created at: {output_html}")
 
-except Exception as e:
-    print(f"Error: {e}")
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
