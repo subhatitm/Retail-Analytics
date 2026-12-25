@@ -110,7 +110,7 @@ def main():
     fig_pareto.update_layout(title="Product Pareto", template="plotly_white", height=400, xaxis={'categoryorder': 'total descending'})
 
     # 5. BCG
-    prod_stats['MarginPct'] = (1 - COGS_PCT) * 100 + np.random.uniform(-5, 5, len(prod_stats))
+    prod_stats['MarginPct'] = (1 - COGS_PCT) * 100 + np.random.default_rng(42).uniform(-5, 5, len(prod_stats))
     fig_bcg = px.scatter(
         prod_stats,
         x='Quantity',
